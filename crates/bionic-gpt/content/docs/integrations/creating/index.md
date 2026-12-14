@@ -45,6 +45,8 @@ paths:
 
 The imported spec must have a valid `info.title`; Bionic uses `info.x-bionic-slug` when supplied, otherwise it derives the slug from the title. The `info.x-logo.url` value is used as the integration icon. Review the generated tools and permissions before making an integration available to users.
 
+An integration added from the catalog stays linked to its spec: when an admin edits the spec under **OpenAPI Specs**, every linked team integration gets the new version, and the credentials users have entered are kept. The integration's name does not change. On the integration's edit page, **Keep in sync with APIs catalog** links an existing integration to a catalog spec, or unlinks it so it keeps its own copy. Deleting a catalog spec leaves linked integrations on their last copy.
+
 ### Large APIs
 
 By default every operation becomes its own function, alongside `<slug>_find` and `<slug>_describe` for searching them. For an API with hundreds or thousands of operations, set `info.x-bionic-functions: request` instead. The model then gets three functions: `<slug>_find` to search operations by keyword, `<slug>_describe("GET /path")` to read an operation's query parameters, headers and body, and `<slug>_request(method, path, query=..., body=..., headers=...)` to call it. Requests are still limited to the paths and methods in the spec, and credentials are still added by Bionic. This mode sends JSON bodies only, so operations that take form or multipart bodies need the default mode.

@@ -1,0 +1,64 @@
+# Fork only (branch fork-builds, never in an upstream PR): build and test any ref with upstream's
+# Dagger pipeline and publish its images to this fork's GHCR namespace for testing.
+#   gh workflow run fork-images.yml --repo <owner>/bionic-gpt -f ref=<branch>
+# Images: ghcr.io/<owner>/bionicgpt:<ref with / as ->, :sha-<short sha> and :latest (and the
+# other bionicgpt-* images with the same tags).
+name: Fork images
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build
+        required: true
+        default: main
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: fork-images-${{ inputs.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      FORCE_COLOR: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      # Upstream hard-codes ghcr.io/bionic-gpt/ in the pipeline; rewrite it in this checkout only.
+      - name: Point image names at this fork
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          file=crates/dagger-pipeline/src/pipeline/mod.rs
+          grep -q 'ghcr.io/bionic-gpt/' "$file" || { echo "ghcr.io/bionic-gpt/ not found in $file"; exit 1; }
+          sed -i "s#ghcr.io/bionic-gpt/#ghcr.io/${owner}/#g" "$file"
+          grep -n 'ghcr.io/' "$file"
+
+      - name: Image tags
+        id: tags
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          ref_tag=$(printf '%s' "$REF" | tr -c 'A-Za-z0-9_.-' '-' | cut -c1-100)
+          echo "value=${ref_tag},sha-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Build, test and publish
+        run: cargo run -p dagger-pipeline --release -- all
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ADDITIONAL_IMAGE_TAGS: ${{ steps.tags.outputs.value }}
+          DAGGER_LOG_FORMAT: plain
+
+      - name: Summary
+        if: always()
+        env:
+          TAGS: ${{ steps.tags.outputs.value }}
+        run: |
+          if [ -f SUMMARY.md ]; then cat SUMMARY.md >> "$GITHUB_STEP_SUMMARY"; fi
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Image tags: ${TAGS} (ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bionicgpt and the other bionicgpt-* images)" >> "$GITHUB_STEP_SUMMARY"
